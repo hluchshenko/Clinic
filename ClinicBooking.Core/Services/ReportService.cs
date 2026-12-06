@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using ClinicBooking.Core.Models;
 using ClinicBooking.Core.Repositories;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClinicBooking.Core.Services;
 
@@ -18,14 +20,17 @@ public sealed class ReportService
 {
     private readonly IAppointmentRepository appointments;
     private readonly IVisitRepository visits;
+    private readonly ILogger<ReportService> logger;
 
     /// <summary>Сервіс отримує сховища через конструктор.</summary>
-    public ReportService(IAppointmentRepository appointments, IVisitRepository visits)
+    public ReportService(IAppointmentRepository appointments, IVisitRepository visits,
+        ILogger<ReportService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(appointments);
         ArgumentNullException.ThrowIfNull(visits);
         this.appointments = appointments;
         this.visits = visits;
+        this.logger = logger ?? NullLogger<ReportService>.Instance;
     }
 
     /// <summary>
@@ -76,6 +81,7 @@ public sealed class ReportService
             rows.Add(new DoctorReportRow(specialty, list.Count, cancelled, completed, noShow, revenue));
         }
 
+        logger.LogInformation("Сформовано звіт за {Start} - {End}: рядків {Rows}", periodStart, periodEnd, rows.Count);
         return rows;
     }
 

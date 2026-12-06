@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using ClinicBooking.Core.Models;
 using ClinicBooking.Core.Repositories;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClinicBooking.Core.Services;
 
@@ -13,14 +15,17 @@ public sealed class ReminderService
 {
     private readonly IPatientRepository patients;
     private readonly IAppointmentRepository appointments;
+    private readonly ILogger<ReminderService> logger;
 
     /// <summary>Сервіс отримує сховища через конструктор.</summary>
-    public ReminderService(IPatientRepository patients, IAppointmentRepository appointments)
+    public ReminderService(IPatientRepository patients, IAppointmentRepository appointments,
+        ILogger<ReminderService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(patients);
         ArgumentNullException.ThrowIfNull(appointments);
         this.patients = patients;
         this.appointments = appointments;
+        this.logger = logger ?? NullLogger<ReminderService>.Instance;
     }
 
     /// <summary>
@@ -45,6 +50,7 @@ public sealed class ReminderService
             result.Add(new Reminder(a.Number, patient.FullName, patient.Phone, text));
         }
 
+        logger.LogInformation("Сформовано нагадувань на {Date}: {Count}", target, result.Count);
         return result;
     }
 }

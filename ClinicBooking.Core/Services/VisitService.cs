@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using ClinicBooking.Core.Models;
 using ClinicBooking.Core.Repositories;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClinicBooking.Core.Services;
 
@@ -11,14 +13,17 @@ public sealed class VisitService
 {
     private readonly IAppointmentRepository appointments;
     private readonly IVisitRepository visits;
+    private readonly ILogger<VisitService> logger;
 
     /// <summary>Сервіс отримує сховища через конструктор.</summary>
-    public VisitService(IAppointmentRepository appointments, IVisitRepository visits)
+    public VisitService(IAppointmentRepository appointments, IVisitRepository visits,
+        ILogger<VisitService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(appointments);
         ArgumentNullException.ThrowIfNull(visits);
         this.appointments = appointments;
         this.visits = visits;
+        this.logger = logger ?? NullLogger<VisitService>.Instance;
     }
 
     /// <summary>
@@ -45,6 +50,7 @@ public sealed class VisitService
         if (visits.FindByAppointment(appointmentNumber) is not null)
         {
             error = "Для цього запису візит уже зафіксовано.";
+            logger.LogWarning("Візит за записом {Number} уже зафіксовано", appointmentNumber);
             return false;
         }
 
@@ -60,6 +66,8 @@ public sealed class VisitService
 
         visit = created;
         error = string.Empty;
+        logger.LogInformation("Зафіксовано візит {VisitNumber} за записом {Number}: {Status}",
+            created.Number, appointmentNumber, created.Status);
         return true;
     }
 
@@ -85,7 +93,10 @@ public sealed class VisitService
         }
 
         if (!found.TryComplete(appointment.CalculateCost(), out error))
+        {
+            logger.LogWarning("Проведення візиту {VisitNumber} відхилено: {Error}", visitNumber, error);
             return false;
+        }
 
         if (!visits.Update(found))
         {
@@ -94,6 +105,7 @@ public sealed class VisitService
         }
 
         visit = found;
+        logger.LogInformation("Прийом за візитом {VisitNumber} проведено, сума {Amount}", found.Number, found.Amount);
         return true;
     }
 

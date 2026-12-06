@@ -4,6 +4,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClinicBooking.Core.Models;
 using ClinicBooking.Core.Repositories;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClinicBooking.Core.Services;
 
@@ -12,14 +14,17 @@ public sealed class RegistrationService
 {
     private readonly IPatientRepository patients;
     private readonly IAppointmentRepository appointments;
+    private readonly ILogger<RegistrationService> logger;
 
     /// <summary>Сервіс отримує сховища через конструктор.</summary>
-    public RegistrationService(IPatientRepository patients, IAppointmentRepository appointments)
+    public RegistrationService(IPatientRepository patients, IAppointmentRepository appointments,
+        ILogger<RegistrationService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(patients);
         ArgumentNullException.ThrowIfNull(appointments);
         this.patients = patients;
         this.appointments = appointments;
+        this.logger = logger ?? NullLogger<RegistrationService>.Instance;
     }
 
     /// <summary>
@@ -31,12 +36,16 @@ public sealed class RegistrationService
     {
         patient = null;
         if (!Patient.TryCreate(fullName, phone, birthDate, paperCardNumber, out Patient? created, out error))
+        {
+            logger.LogWarning("Реєстрацію відхилено: {Error}", error);
             return false;
+        }
 
         Patient valid = created;
         if (patients.GetAll().Any(p => p.Phone == valid.Phone && p.BirthDate == valid.BirthDate))
         {
             error = "Пацієнт із таким телефоном і датою народження вже зареєстрований.";
+            logger.LogWarning("Реєстрацію відхилено: дубль телефону й дати народження");
             return false;
         }
 
@@ -47,6 +56,7 @@ public sealed class RegistrationService
         }
 
         patient = valid;
+        logger.LogInformation("Зареєстровано пацієнта {PatientId}", valid.Id);
         return true;
     }
 
@@ -89,6 +99,7 @@ public sealed class RegistrationService
             return false;
         }
 
+        logger.LogInformation("Оновлено дані пацієнта {PatientId}", id);
         return true;
     }
 
@@ -104,6 +115,7 @@ public sealed class RegistrationService
         if (appointments.GetAll().Any(a => a.PatientId == id))
         {
             error = "Пацієнт має записи на прийом, тому його не можна видалити.";
+            logger.LogWarning("Видалення пацієнта {PatientId} відхилено: є записи", id);
             return false;
         }
 
@@ -113,6 +125,7 @@ public sealed class RegistrationService
             return false;
         }
 
+        logger.LogInformation("Видалено пацієнта {PatientId}", id);
         error = string.Empty;
         return true;
     }

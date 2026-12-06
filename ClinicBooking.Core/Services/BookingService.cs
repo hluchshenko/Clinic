@@ -4,6 +4,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClinicBooking.Core.Models;
 using ClinicBooking.Core.Repositories;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClinicBooking.Core.Services;
 
@@ -13,9 +15,11 @@ public sealed class BookingService
     private readonly IPatientRepository patients;
     private readonly IAppointmentRepository appointments;
     private readonly IVisitRepository visits;
+    private readonly ILogger<BookingService> logger;
 
     /// <summary>Сервіс отримує сховища через конструктор.</summary>
-    public BookingService(IPatientRepository patients, IAppointmentRepository appointments, IVisitRepository visits)
+    public BookingService(IPatientRepository patients, IAppointmentRepository appointments, IVisitRepository visits,
+        ILogger<BookingService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(patients);
         ArgumentNullException.ThrowIfNull(appointments);
@@ -23,6 +27,7 @@ public sealed class BookingService
         this.patients = patients;
         this.appointments = appointments;
         this.visits = visits;
+        this.logger = logger ?? NullLogger<BookingService>.Instance;
     }
 
     /// <summary>
@@ -36,6 +41,7 @@ public sealed class BookingService
         if (patients.Find(patientId) is null)
         {
             error = "Пацієнта з таким кодом немає. Спочатку зареєструйте його.";
+            logger.LogWarning("Запис відхилено: пацієнта {PatientId} немає", patientId);
             return false;
         }
 
@@ -47,12 +53,14 @@ public sealed class BookingService
         catch (ArgumentException ex)
         {
             error = ex.Message;
+            logger.LogWarning("Запис відхилено: {Error}", ex.Message);
             return false;
         }
 
         if (HasOverlap(specialty, date, slot, null))
         {
             error = "Цей час у лікаря вже зайнято.";
+            logger.LogWarning("Запис відхилено: час {Date} {Slot} у лікаря {Specialty} зайнято", date, slot, specialty);
             return false;
         }
 
@@ -64,6 +72,8 @@ public sealed class BookingService
 
         appointment = created;
         error = string.Empty;
+        logger.LogInformation("Створено запис {Number}: пацієнт {PatientId}, {Specialty}, {Date} {Slot}",
+            created.Number, patientId, specialty, date, slot);
         return true;
     }
 
@@ -109,6 +119,7 @@ public sealed class BookingService
             return false;
         }
 
+        logger.LogInformation("Запис {Number} перенесено на {Date} {Slot}", number, newDate, newSlot);
         return true;
     }
 
@@ -129,7 +140,10 @@ public sealed class BookingService
         }
 
         if (!appointment.TryCancel(out error))
+        {
+            logger.LogWarning("Скасування запису {Number} відхилено: {Error}", number, error);
             return false;
+        }
 
         if (!appointments.Update(appointment))
         {
@@ -137,6 +151,7 @@ public sealed class BookingService
             return false;
         }
 
+        logger.LogInformation("Запис {Number} скасовано", number);
         return true;
     }
 
