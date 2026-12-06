@@ -5,11 +5,26 @@ namespace ClinicBooking.Core.Models;
 /// <summary>Правила розрахунку вартості прийому: формула й таблиця прийняття рішень з ПР №7 і ПР №8.</summary>
 public static class Pricing
 {
+    private static TariffSettings settings = new();
+
+    /// <summary>Поточні налаштування тарифів.</summary>
+    public static TariffSettings Settings => settings;
+
+    /// <summary>Застосовує налаштування тарифів; кидає ArgumentException, якщо вони некоректні.</summary>
+    public static void Configure(TariffSettings newSettings)
+    {
+        ArgumentNullException.ThrowIfNull(newSettings);
+        string? error = newSettings.Validate();
+        if (error is not null)
+            throw new ArgumentException(error);
+        settings = newSettings;
+    }
+
     /// <summary>Плата за відкриття візиту, грн.</summary>
-    public const decimal BaseFee = 300m;
+    public static decimal BaseFee => settings.BaseFee;
 
     /// <summary>Ціна однієї хвилини, грн.</summary>
-    public const decimal PricePerMinute = 12m;
+    public static decimal PricePerMinute => settings.PricePerMinute;
 
     /// <summary>Мінімальна тривалість прийому, хв.</summary>
     public const int MinMinutes = 15;
@@ -21,10 +36,10 @@ public static class Pricing
     public const int MinuteStep = 5;
 
     /// <summary>Межа категорії Економ (вартість нижче).</summary>
-    public const decimal EconomyLimit = 500m;
+    public static decimal EconomyLimit => settings.EconomyLimit;
 
     /// <summary>Межа категорії Стандарт (вартість нижче; від неї починається Преміум).</summary>
-    public const decimal StandardLimit = 900m;
+    public static decimal StandardLimit => settings.StandardLimit;
 
     /// <summary>Таблиця прийняття рішень (ПР №7): частка знижки за ознаками повторного візиту й пільги.</summary>
     public static decimal GetDiscount(bool isRepeat, bool isPrivileged)
@@ -39,19 +54,11 @@ public static class Pricing
     }
 
     /// <summary>Коефіцієнт вартості за спеціальністю лікаря.</summary>
-    public static decimal SpecialtyCoefficient(Specialty s) => s switch
-    {
-        Specialty.Therapist => 1.00m,
-        Specialty.Cardiologist => 1.50m,
-        Specialty.Neurologist => 1.40m,
-        Specialty.Pediatrician => 1.10m,
-        Specialty.Dermatologist => 1.20m,
-        _ => throw new ArgumentOutOfRangeException(nameof(s))
-    };
+    public static decimal SpecialtyCoefficient(Specialty s) => settings.GetCoefficient(s);
 
     /// <summary>Вартість без знижки.</summary>
     public static decimal CalcGross(int minutes, Specialty s) =>
-        (BaseFee + PricePerMinute * minutes) * SpecialtyCoefficient(s);
+        (settings.BaseFee + settings.PricePerMinute * minutes) * settings.GetCoefficient(s);
 
     /// <summary>Підсумкова вартість зі знижкою.</summary>
     public static decimal CalcTotal(int minutes, Specialty s, decimal discount) =>
