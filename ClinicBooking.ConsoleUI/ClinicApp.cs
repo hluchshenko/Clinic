@@ -4,6 +4,7 @@ using System.Linq;
 using ClinicBooking.Core.Models;
 using ClinicBooking.Core.Repositories;
 using ClinicBooking.Core.Services;
+using Microsoft.Extensions.Logging;
 
 namespace ClinicBooking.ConsoleUI;
 
@@ -53,13 +54,13 @@ public sealed class ClinicApp
 
     /// <summary>Створює застосунок; сервіси будуються зі сховищ.</summary>
     public ClinicApp(IPatientRepository patients, IAppointmentRepository appointments, IVisitRepository visits,
-        string dataDirectory)
+        string dataDirectory, ILoggerFactory loggerFactory)
     {
-        registration = new RegistrationService(patients, appointments);
-        booking = new BookingService(patients, appointments, visits);
-        reminders = new ReminderService(patients, appointments);
-        visitService = new VisitService(appointments, visits);
-        reports = new ReportService(appointments, visits);
+        registration = new RegistrationService(patients, appointments, loggerFactory.CreateLogger<RegistrationService>());
+        booking = new BookingService(patients, appointments, visits, loggerFactory.CreateLogger<BookingService>());
+        reminders = new ReminderService(patients, appointments, loggerFactory.CreateLogger<ReminderService>());
+        visitService = new VisitService(appointments, visits, loggerFactory.CreateLogger<VisitService>());
+        reports = new ReportService(appointments, visits, loggerFactory.CreateLogger<ReportService>());
         this.dataDirectory = dataDirectory;
     }
 
@@ -426,7 +427,9 @@ public sealed class ClinicApp
     {
         Console.WriteLine($"Вартість = ({Pricing.BaseFee} + {Pricing.PricePerMinute} * хвилини) * коефіцієнт лікаря; " +
                           $"тривалість {Pricing.MinMinutes}-{Pricing.MaxMinutes} хв, крок {Pricing.MinuteStep}.");
-        Console.WriteLine("Коефіцієнти: терапевт 1,00; кардіолог 1,50; невролог 1,40; педіатр 1,10; дерматолог 1,20.");
+        Console.WriteLine("Коефіцієнти: " + string.Join("; ", Enum.GetValues<Specialty>()
+            .Select(s => $"{DisplayNames.SpecialtyName(s).ToLower()} {Pricing.SpecialtyCoefficient(s):0.00}")) + ".");
+        Console.WriteLine("Тарифи задаються у файлі appsettings.json (розділ Tariffs).");
         Console.WriteLine("Знижки: повторний+пільговик 60%, повторний 20%, пільговик 50%.");
         Console.WriteLine($"Категорії: Економ < {Pricing.EconomyLimit}, Стандарт < {Pricing.StandardLimit}, інакше Преміум.");
     }

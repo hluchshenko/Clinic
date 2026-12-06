@@ -5,6 +5,8 @@ using System.Linq;
 using ClinicBooking.Core.Models;
 using ClinicBooking.Core.Repositories;
 using ClinicBooking.Core.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace ClinicBooking.ConsoleUI;
 
@@ -63,6 +65,20 @@ internal static class SelfTests
         }
     }
 
+    /// <summary>Журнал для тестів: запам'ятовує повідомлення в списку.</summary>
+    private sealed class ListLogger<T> : ILogger<T>
+    {
+        public System.Collections.Generic.List<string> Messages { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Messages.Add($"{logLevel}: {formatter(state, exception)}");
+    }
+
     private static void Check(string group, string input, string expected, string actual)
     {
         number++;
@@ -107,16 +123,23 @@ internal static class SelfTests
         Console.WriteLine("=== САМОПЕРЕВІРКА: ТЕСТИ ПР №7-№10 ===");
         Console.WriteLine($"{"№",-5}{"Група",-11}{"Вхідні дані",-52}{"Очікуваний",-30}{"Фактичний",-30}Пройдено");
 
+        TariffSettings savedTariffs = Pricing.Settings;
         try
         {
+            Pricing.Configure(new TariffSettings());
             RunPricingTests();
             RunModelTests(day, birth, saturday);
             RunScenarioTests(day, nextDay, birth);
             RunMiscTests();
+            RunExtraTests(day, birth);
         }
         catch (Exception ex)
         {
             ConsoleMenu.ShowError($"\nТестування перервано винятком {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            Pricing.Configure(savedTariffs);
         }
 
         Console.WriteLine($"\nПройдено тестів: {passed} з {number}");
@@ -378,5 +401,48 @@ internal static class SelfTests
 
         int nodes = ModelTree.PrintChildren(ModelTree.WorkNames, ModelTree.WorkParents, -1, 0, print: false);
         Check("ПР8", "PrintChildren: дерево моделі IDEF0 + IDEF3", "13", nodes.ToString());
+    }
+
+    // ------------------------------------------------------------ додаткова вимога 13: тарифи в конфігурації, журнал
+    private static void RunExtraTests(DateOnly day, DateOnly birth)
+    {
+        TariffSettings custom = new() { BaseFee = 100m, PricePerMinute = 10m };
+        Pricing.Configure(custom);
+        decimal customTotal = Pricing.CalcTotal(30, Specialty.Therapist, 0m);
+        Pricing.Configure(new TariffSettings());
+        Check("Тарифи", "Pricing.Configure: BaseFee 100, хвилина 10, 30 хв, терапевт", M(400m), M(customTotal));
+
+        TariffSettings invalid = new() { PricePerMinute = 0m };
+        string rejected = Thrown(() => Pricing.Configure(invalid));
+        Check("Тарифи", "Pricing.Configure: ціна хвилини 0 (некоректно)", "ArgumentException, тариф не змінено",
+            $"{rejected}, {(Pricing.PricePerMinute == 12m ? "тариф не змінено" : "тариф змінено")}");
+
+        string json = Path.Combine(Path.GetTempPath(), "clinic_selftest_" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(json, @"{ ""Tariffs"": { ""BaseFee"": 400, ""PricePerMinute"": 10.5 } }");
+            IConfigurationRoot configuration = new ConfigurationBuilder().AddJsonFile(json, optional: false).Build();
+            TariffSettings loaded = configuration.GetSection("Tariffs").Get<TariffSettings>() ?? new TariffSettings();
+            Check("Тарифи", "Читання тарифів з JSON-конфігурації (BaseFee 400, хвилина 10.5)",
+                $"{M(400m)}, {M(10.5m)}, {M(1m)}, коректно",
+                $"{M(loaded.BaseFee)}, {M(loaded.PricePerMinute)}, {M(loaded.GetCoefficient(Specialty.Therapist))}, " +
+                (loaded.Validate() is null ? "коректно" : "некоректно"));
+        }
+        finally
+        {
+            File.Delete(json);
+        }
+
+        using TestEnv env = new();
+        ListLogger<BookingService> log = new();
+        BookingService booking = new(env.Patients, env.Appointments, env.Visits, log);
+        env.Registration.TryRegister("Журнал Тестовий", PhoneA, birth, null, out Patient? patient, out _);
+        int id = patient?.Id ?? 0;
+        booking.TryBook(false, false, id, Specialty.Therapist, day, TimeSlot.At(9, 0, 30), out _, out _);
+        booking.TryBook(false, false, id, Specialty.Therapist, day, TimeSlot.At(9, 15, 30), out _, out _);
+        int infos = log.Messages.Count(m => m.StartsWith("Information"));
+        int warnings = log.Messages.Count(m => m.StartsWith("Warning"));
+        Check("Журнал", "ILogger у BookingService: запис і відхилена накладка", "Information: 1, Warning: 1",
+            $"Information: {infos}, Warning: {warnings}");
     }
 }
